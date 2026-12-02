@@ -17,6 +17,9 @@ HOW IT MOVES
     CARRY_GAZE_ENABLED, at the landing spot while carrying it, tilting at most
     CARRY_MAX_TILT_DEG). Over the last GAZE_LEVEL_FRAC of the path it levels
     out to the grasp orientation, so the jaws arrive square.
+  * The grasp and the release overlap the moves: the jaws start closing
+    GRASP_CLOSE_LEAD_S before the reach ends, and the arm moves away
+    RELEASE_MOVE_AFTER_S after the jaws start opening.
   * At rest it stands in its idle pose, IDLE_HUMAN (J1..J3), with the head
     looking at the Exchange Area (rest_pose). It goes there at start-up
     (STARTUP_IDLE_DELAY_S after launch) and on the H key. Before a reach it
@@ -37,8 +40,10 @@ WHY IT SHOULD NOT JITTER (what is different from demo_human.py)
       turned into joint zig-zags;
     - timed by tip arc length with eased ends;
     - sampled at exactly CONTROL_RATE_HZ;
-    - slowed uniformly until no joint asks for more than the servos can do
-      (HW_MAX_JOINT_DPS).
+    - slowed until no joint asks for more than the servos can do
+      (HW_MAX_JOINT_DPS): arcs and returns only where a joint would
+      (SHORT_MOVE_SPEEDUP, so a short path with a big joint swing doesn't
+      crawl), looks and the nod evenly.
   * A whole transfer is planned BEFORE its first motion, and nothing is ever
     planned while the arm moves: no background planner, no re-anchoring, no
     serial reads between moves.
@@ -135,7 +140,7 @@ GRASP_OFFSET_MM = (17.5, 0.0)    # pads' centre vs the TCP, gripper frame (along
 PAD_LINE_AT_DEFAULT_DEG = 0.0    # pad-line direction (robot frame) at the default rz
 MAX_GRASP_TILT_DEG = 30.0        # far cubes / spots: lean the gripper outward up to this ...
 TILT_STEP_DEG = 5.0              # ... in these steps
-MAX_DOWN_REACH_CM = 28.0         # (only for the refusal message)
+MAX_DOWN_REACH_CM = 28.0         # (the refusal message and the reach circle)
 
 # -- heights (cm) -----------------------------------------------------------------------
 CUBE_SIDE_CM = 3.5               # = _vision.CUBE_SIDE_CM
@@ -144,14 +149,18 @@ RELEASE_CLEARANCE_CM = 0.5       # cube bottom this far above the table when it 
 
 # -- gripper ------------------------------------------------------------------------------
 GRIP_OPEN_DEG = 100.0
-GRIP_CLOSED_DEG = 15.0           # closed ON a 3.5 cm cube
-GRIP_IDLE_DEG = 5.0              # nearly shut while looking around / resting
+GRIP_CLOSED_DEG = 35.0           # closed ON a 3.5 cm cube
+GRIP_IDLE_DEG = 1.0              # nearly shut while looking around / resting
 GRIP_MOVING_SPEED = 20           # gripper speed (0-100) for the gradual open / close DURING a move
 GRIP_OPEN_DELAY_S = 0.0          # seconds into the reach that the gripper starts opening
 GRIP_CLOSE_DELAY_S = 0.6         # seconds into the return that it starts closing
 GRIP_MOVING_REPEAT_S = 0.12      # a mid-move command is sent twice, this far apart (a dropped packet)
 GRIP_SETTLE_S = 0.15             # quiet time after a move before a grasp / release command
-GRIP_WAIT_S = 1.2                # time given to the gripper to open / close
+GRIP_WAIT_S = 0.5                # time given to the gripper to open / close
+GRASP_CLOSE_LEAD_S = 0.15        # the gripper starts closing this long BEFORE the reach ends (the
+                                 # arm then waits GRIP_WAIT_S minus this); 0 = close once arrived
+RELEASE_MOVE_AFTER_S = 0.5       # the arm starts moving away this long after the gripper starts
+                                 # opening (it opens on the way up)
 GRIP_RESEND_MAX = 3              # re-sends when the reading shows the gripper didn't move
 GRIP_MOVED_TOL = 8               # 0-100 scale (see grip_reached)
 
@@ -160,7 +169,14 @@ TRAJECTORY_DEGREE = 2            # lift above the chord = h * (1 - |x|^degree); 
 ARC_HEIGHT_PER_CM = 0.4          # apex height above the chord per cm of horizontal travel ...
 ARC_MIN_HEIGHT_CM = 5.0          # ... clipped to this range
 ARC_MAX_HEIGHT_CM = 10.0
-CRUISE_SPEED_CM_S = 20.0         # peak tip speed along an arc (then slowed if a joint can't follow)
+CRUISE_SPEED_CM_S = 22.0         # peak tip speed along an arc (then slowed if a joint can't follow)
+SHORT_MOVE_SPEEDUP = 1.0         # [0,1] how an arc / return is slowed when a joint would pass the
+                                 # servos' top speed: 0 = the WHOLE move evenly (a short path with a
+                                 # big joint swing then crawls); 1 = only where a joint needs it
+                                 # (short paths move nearly as fast as long ones); between: a blend
+SPEEDUP_SMOOTH_S = 0.15          # with SHORT_MOVE_SPEEDUP: how gradually the speed changes where it
+                                 # slows down (s); lower = faster moves, harder speed changes (0.05
+                                 # saves ~0.2 s more per reach at ~1.4x the joint acceleration)
 EASE_IN = 3.0                    # [0,10] start-of-arc acceleration shape (0 abrupt, 10 long S)
 EASE_OUT = 3.0                   # [0,10] end-of-arc deceleration shape
 FINAL_DESCENT_CM = 2.0           # the last cm onto the grasp / place height are straight down
@@ -182,7 +198,7 @@ CARRY_GAZE_ENABLED = False       # also look at the landing spot while carrying 
                                  # HighH-HighR.py; near straight down any tilt makes the wrist
                                  # swing -- the carries came out ~2.4x slower with it)
 GAZE_LOCK_FRAC = 0.3             # the head locks onto the target over this first fraction of the path
-GAZE_LEVEL_FRAC = 0.45           # ... and levels out to the grasp orientation over this last one.
+GAZE_LEVEL_FRAC = 0.3           # ... and levels out to the grasp orientation over this last one.
                                  # By PATH fraction, not time: a time constant put a big turn into
                                  # the slow first mm of an arc (the wrist whipped, the IK jumped)
 GAZE_STRENGTHS = (1.0, 0.6, 0.3) # tried in turn (1 = look straight at it); then no gaze
@@ -230,11 +246,11 @@ HEAD_SWING_EASE = (2.5, 2.5)
 NOD_ENABLED = True
 NOD_CENTRE_J456_DEG = (60.0, 0.0, 0.0)   # J4..J6 at the idle configuration: gripper horizontal,
                                  # straight ahead -- where the nod starts and ends
-NOD_COUNT = 2                    # nods (down and back up)
-NOD_DOWN_DEG = 25.0              # J4 down from the centre on each nod
-NOD_UP_DEG = 8.0                 # J4 up past the centre between nods (0 = only back to centre)
+NOD_COUNT = 3                    # nods (down and back up)
+NOD_DOWN_DEG = 20.0              # J4 down from the centre on each nod
+NOD_UP_DEG = 10.0                 # J4 up past the centre between nods (0 = only back to centre)
 NOD_UP_J4_SIGN = 1.0             # +1: increasing J4 tilts the gripper up
-NOD_SPEED_DPS = 120.0            # AVERAGE J4 speed of a stroke, then capped by NOD_MAX_JOINT_DPS
+NOD_SPEED_DPS = 190.0            # AVERAGE J4 speed of a stroke, then capped by NOD_MAX_JOINT_DPS
 NOD_EASE = (1.0, 1.0)            # low = energetic
 NOD_START_DELAY_S = 0.3          # held at the centre before the first stroke
 
@@ -247,6 +263,14 @@ NOD_MAX_JOINT_DPS = HW_MAX_JOINT_DPS   # raise for a snappier nod (setpoints the
 
 # -- run time -----------------------------------------------------------------------------------
 QUIET_CAMERA_WHILE_MOVING = True # while the arm moves: show frames only, no marker detection
+SHOW_BASE_OUTLINE = True         # outline the BASE marker where it is detected in the image
+BASE_OUTLINE_COLOR = (255, 255, 0)   # BGR (cyan)
+SHOW_REACH_CIRCLE = True         # the straight-down reach circle (MAX_DOWN_REACH_CM) on the table
+REACH_CIRCLE_COLOR = (0, 100, 0) # BGR, dark green, fixed
+SHOW_TIP = True                  # the tip's position (FK of the last setpoint)
+TIP_COLOR = (255, 0, 200)        # BGR (as the demos)
+TIP_POLL_S = 0.5                 # refresh period; only when the last setpoint is unknown is the
+                                 # arm read (start-up, after a stop)
 MOTION_LOG = True                # one JSON line per streamed move -> scripts/Vision/logs/
 LOG_DIR = _os.path.join(_VISION, "logs")
 ZIGZAG_DEG = 1.0                 # a joint going back and forth by less than this in a move counts
@@ -792,6 +816,13 @@ class Move:
     def duration(self):
         return float(self.t[-1])
 
+    def add_grip(self, delay_s, deg, speed):
+        """One more gripper command at delay_s into the move (sent twice,
+        GRIP_MOVING_REPEAT_S apart, clamped to the last tick)."""
+        for d in (delay_s, delay_s + GRIP_MOVING_REPEAT_S):
+            k = int(np.clip(np.searchsorted(self.t, d), 1, len(self.t) - 1))
+            self.grips.append((k, float(deg), int(speed)))
+
     def then(self, other, name=None):
         """This move and then `other` as ONE stream (other starts where this ends)."""
         if other is None:
@@ -880,10 +911,42 @@ def _peak_dps(t, rows):
                         / np.maximum(np.diff(t), 1e-6)))
 
 
-def _fit_speed(sample, T0, cap, min_s=MIN_MOVE_S, crawl=False):
+def _local_slowdown(sample, T0, s, cap, local, window_s=None):
+    """(t, rows) of the T0-second move slowed only where a joint would pass
+    cap (local = 1), or blended with the even slowdown s (local in (0, 1))."""
+    window_s = SPEEDUP_SMOOTH_S if window_s is None else window_s
+    tt, r0 = sample(4.0 * T0)                     # the same eased path, 4x denser
+    t0 = tt / 4.0
+    dt0 = np.maximum(np.diff(t0), 1e-6)
+    f_req = np.maximum(1.0, np.max(np.abs(np.diff(r0, axis=0)), axis=1) / (cap * 0.97) / dt0)
+    w = max(1, int(round(window_s / float(np.mean(dt0)))))
+    if len(f_req) > 2 * w:                        # a gentle speed change: running max, then mean
+        win = np.lib.stride_tricks.sliding_window_view(np.pad(f_req, w, mode="edge"), 2 * w + 1)
+        f_s = np.convolve(np.pad(win.max(axis=1), w, mode="edge"),
+                          np.ones(2 * w + 1) / (2 * w + 1), mode="valid")
+        f_s = np.maximum(f_s, f_req)
+    else:
+        f_s = np.full_like(f_req, float(f_req.max()))
+    f = (1.0 - local) * s + local * f_s
+    tau = np.concatenate([[0.0], np.cumsum(dt0 * f)])
+    total = float(tau[-1])
+    for _ in range(5):
+        t = _ticks(total)
+        x = t / total * tau[-1]
+        rows = np.column_stack([np.interp(x, tau, r0[:, j]) for j in range(r0.shape[1])])
+        rows[0], rows[-1] = r0[0], r0[-1]
+        peak = _peak_dps(t, rows)
+        if peak <= cap * 1.001:
+            break
+        total *= peak / cap * 1.02                # (the resampling made a joint too fast)
+    return t, rows
+
+
+def _fit_speed(sample, T0, cap, min_s=MIN_MOVE_S, crawl=False, local=0.0):
     """sample(T) -> (t, rows) at T0 seconds (>= min_s), stretched uniformly until
-    no joint exceeds cap; with crawl, sped up out of the crawl zone."""
-    T = max(T0, min_s)
+    no joint exceeds cap -- or, with local > 0, slowed only where a joint would
+    (SHORT_MOVE_SPEEDUP); with crawl, sped up out of the crawl zone."""
+    T = T_base = max(T0, min_s)
     t, rows = sample(T)
     for _ in range(5):
         peak = _peak_dps(t, rows)
@@ -891,6 +954,10 @@ def _fit_speed(sample, T0, cap, min_s=MIN_MOVE_S, crawl=False):
             break
         T *= peak / cap * 1.02
         t, rows = sample(T)
+    if local > 0.0 and T > T_base * 1.001 and len(t) > 3:
+        lt, lrows = _local_slowdown(sample, T_base, T / T_base, cap, min(float(local), 1.0))
+        if lt[-1] < t[-1]:
+            t, rows = lt, lrows
     if crawl and len(t) > 3:
         step = np.max(np.abs(np.diff(rows, axis=0)), axis=1) / np.maximum(np.diff(t), 1e-6)
         moving = step[step > 1e-3]
@@ -1057,7 +1124,8 @@ def arc_move(name, q0, end, level_orient, gaze_target=None, max_tilt=None, rise_
         if gazing and not in_neck(q_path[1:]):
             return None, "the head would turn past the neck limits"
         qs, w = _smooth_checked(q_path, pts)
-        t, rows = _fit_speed(lambda T: _sample_path(qs, param, T, ease), T0, HW_MAX_JOINT_DPS)
+        t, rows = _fit_speed(lambda T: _sample_path(qs, param, T, ease), T0, HW_MAX_JOINT_DPS,
+                             local=SHORT_MOVE_SPEEDUP)
         return (t, rows, w), None
 
     def done(label, res, whys):
@@ -1136,7 +1204,7 @@ def return_move(name, q0, look_back, q_end, release_z, retreat_cm, grip_specs=()
         rows[0], rows[-1] = path[0], q_end
         return t, rows
 
-    t, rows = _fit_speed(sample, base_s, HW_MAX_JOINT_DPS)
+    t, rows = _fit_speed(sample, base_s, HW_MAX_JOINT_DPS, local=SHORT_MOVE_SPEEDUP)
     _check_rows(name, rows)
     return Move.timed(name, t, rows, grip_specs,
                       f"looking back, head turning from {frac:.0%} of the way")
@@ -1169,7 +1237,7 @@ def nod_move(q0):
 # =============================================================================
 
 class Tape:
-    """One transfer, ready to play: steps [("move", Move) | ("grasp",) |
+    """One transfer, ready to play: steps [("move", Move) | ("grasp", close lead s) |
     ("release",) | ("pause", s)], starting at q_start."""
 
     def __init__(self, steps, q_start, planned_for, end_mode, plan_s):
@@ -1254,10 +1322,15 @@ def plan_transfer(cube_center, cube_yaw, dest_xy, table_z, end_mode, end_target=
                                       grip_specs=[(0.0, GRIP_OPEN_DEG, GRIP_MOVING_SPEED)])
             if reach is None and why:
                 return None, f"reach: {why}"
+            lead = 0.0
             if reach is not None:
+                if GRASP_CLOSE_LEAD_S > 0.0:      # close on the last bit of the descent
+                    lead = min(float(GRASP_CLOSE_LEAD_S), reach.duration)
+                    reach.add_grip(reach.duration - lead, GRIP_CLOSED_DEG,
+                                   config.GRIPPER_DEFAULT_SPEED)
                 steps.append(("move", reach))
                 q = reach.q_end
-            steps.append(("grasp",))
+            steps.append(("grasp", lead))
         rise = 0.0 if holding else LIFT_CM
         look = dest_center if CARRY_GAZE_ENABLED else None
         carry, why = arc_move("carry", q, (px, py, pz + FINAL_DESCENT_CM), po, gaze_target=look,
@@ -1459,7 +1532,7 @@ class Runner:
                     return False
             elif kind == "grasp":
                 self.step = "grasp"
-                if not self._grasp():
+                if not self._grasp(st[1] if len(st) > 1 else 0.0):
                     return False
             elif kind == "release":
                 self.step = "release"
@@ -1531,29 +1604,38 @@ class Runner:
 
     # -- gripper (arm still) -------------------------------------------------------------
 
-    def _gripper(self, deg):
-        if not self._wait(GRIP_SETTLE_S):
+    def _gripper(self, deg, sent=False, wait_s=GRIP_WAIT_S, reached=None):
+        """Command the gripper to deg (sent=True: already sent mid-move), wait
+        wait_s, then check it moved (re-sends, GRIP_WAIT_S each, if not)."""
+        reached = reached or (lambda v: grip_reached(v, deg))
+        if not sent and not self._wait(GRIP_SETTLE_S):
             return False
         v = None
         for attempt in range(1 + GRIP_RESEND_MAX):
-            if not self.arm.send_gripper(deg):
+            if (attempt > 0 or not sent) and not self.arm.send_gripper(deg):
                 return False
-            if not self._wait(GRIP_WAIT_S):
+            if not self._wait(wait_s if attempt == 0 else GRIP_WAIT_S):
                 return False
             v = self.arm.get_gripper_value()
-            if v is None or grip_reached(v, deg):
+            if v is None or reached(v):
                 return True
             print(f"[run]   gripper not at {deg:.0f} deg (value {v}), re-sending")
         self.arm.last_error = f"gripper still at {v} after {GRIP_RESEND_MAX} re-sends"
         return False
 
-    def _grasp(self):
-        ok = self._gripper(GRIP_CLOSED_DEG)
+    def _grasp(self, lead=0.0):
+        """lead > 0: the close went out that long before the reach ended."""
+        ok = (self._gripper(GRIP_CLOSED_DEG, sent=True, wait_s=max(GRIP_WAIT_S - lead, 0.0))
+              if lead > 0.0 else self._gripper(GRIP_CLOSED_DEG))
         self.holding = True               # (the jaws close even if this was stopped)
         return ok
 
     def _release(self):
-        if not self._gripper(GRIP_OPEN_DEG):
+        # move away RELEASE_MOVE_AFTER_S after the open command, the jaws still opening:
+        # enough that they have started (the command arrived), not that they are open
+        closed_v = round(GRIP_CLOSED_DEG / config.MAX_GRIPPER_DEG * 100.0)
+        if not self._gripper(GRIP_OPEN_DEG, wait_s=RELEASE_MOVE_AFTER_S,
+                             reached=lambda v: v >= closed_v + GRIP_MOVED_TOL):
             return False
         self.holding = False
         return True
@@ -1989,15 +2071,39 @@ PHASE_COLORS = {"SCAN": (0, 200, 255), "PLANNING": (0, 200, 255), "IDLE": (255, 
                 "PAUSED": (0, 140, 255), "FAILED": (0, 0, 255), "FINISHED": (0, 220, 0)}
 
 
-def draw_overlay(frame, scene, ex, runner, minimal):
+def draw_reach_circle(frame, T, K, dist, z, radius_cm, color):
+    """Circle of radius_cm around the base axis at height z (the table), 1 px."""
+    a = np.linspace(0.0, 2.0 * math.pi, 73)[:-1]
+    ring = np.stack([radius_cm * np.cos(a), radius_cm * np.sin(a), np.full_like(a, z)], axis=1)
+    px = V.project_robot_points(ring, T, K, dist)
+    cv2.polylines(frame, [np.round(px).astype(np.int32).reshape(-1, 1, 2)], True, color, 1,
+                  cv2.LINE_AA)
+    label = V.project_robot_points([[radius_cm, 0.0, z]], T, K, dist)[0]
+    _text(frame, f"reach {radius_cm:.0f} cm", V._pt(label + [6, -6]), color)
+
+
+def draw_base_outline(frame, all_markers, color):
+    """Outline the BASE marker where it is detected (image corners: shown even
+    before the base pose is locked)."""
+    for c in all_markers.get(V.BASE_ID, []):
+        pts = np.round(c).astype(np.int32).reshape(-1, 1, 2)
+        cv2.polylines(frame, [pts], True, color, 2, cv2.LINE_AA)
+        _text(frame, "BASE", V._pt(c[0] + [0, -8]), color)
+
+
+def draw_overlay(frame, scene, ex, runner, minimal, tip=None):
     if minimal or (runner.running and QUIET_CAMERA_WHILE_MOVING):
         step = runner.step if runner.running else ex.phase
         _text(frame, f"t={clock():6.1f} s  [{step}]", (10, frame.shape[0] - 12), scale=0.5)
         return
     T = scene.T_robot_cam
+    if isinstance(scene, Scene) and SHOW_BASE_OUTLINE:
+        draw_base_outline(frame, scene.all_markers, BASE_OUTLINE_COLOR)
     if isinstance(scene, Scene) and T is not None:
         K, dist, z = scene.K, scene.dist, scene.table_z
         V.draw_robot_axes(frame, T, K, dist)
+        if SHOW_REACH_CIRCLE:
+            draw_reach_circle(frame, T, K, dist, z, MAX_DOWN_REACH_CM, REACH_CIRCLE_COLOR)
         x0, x1, y0, y1 = area_bounds()
         rect = np.array([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]])
         px = V.project_robot_points(rect, T, K, dist)
@@ -2010,6 +2116,8 @@ def draw_overlay(frame, scene, ex, runner, minimal):
                    else (0, 200, 255) if cid in S.ROBOT_CUBE_IDS else (200, 120, 255))
             V.draw_cube_box(frame, c["center"], c["yaw"], V.CUBE_SIDE_CM, T, K, dist, col)
             V.draw_point(frame, c["center"], T, K, dist, col, str(cid), radius=2)
+        if SHOW_TIP and tip is not None:
+            V.draw_point(frame, tip, T, K, dist, TIP_COLOR, "tip (FK)", radius=5)
     y = 25
     col = PHASE_COLORS.get(ex.phase, (255, 255, 255))
     lines = [(f"{ex.phase}   {ex.turn_label()}", col), (ex.info, col)]
@@ -2081,6 +2189,7 @@ def main():
     window = "study_human  (SPACE start/pause/resume, N skip, H idle, O open, V overlay, Q quit)"
     show = not args.no_window
     minimal = False
+    tip, t_tip = None, 0.0
     _T0 = time.monotonic()
     code = 0
     try:
@@ -2116,7 +2225,16 @@ def main():
                     code = 1
                     break
                 continue
-            draw_overlay(frame, scene, ex, runner, minimal)
+            if SHOW_TIP and not runner.running and now - t_tip > TIP_POLL_S:
+                t_tip = now
+                q = runner.q_cmd                 # the last setpoint: no serial read
+                if q is None:                    # unknown (start-up, after a stop): read the arm
+                    try:
+                        q = arm.get_angles()
+                    except Exception as exc:     # noqa: BLE001 -- a missed read: skip the dot
+                        print(f"[tip] read failed: {exc}")
+                tip = None if q is None else _fk_cm(q)[0]
+            draw_overlay(frame, scene, ex, runner, minimal, tip)
             cv2.imshow(window, frame)
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):

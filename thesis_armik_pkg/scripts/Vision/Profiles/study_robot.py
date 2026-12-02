@@ -192,7 +192,7 @@ GRASP_OFFSET_MM = (17.5, 0.0)    # pads' centre vs the TCP, gripper frame (along
 PAD_LINE_AT_DEFAULT_DEG = 0.0    # pad-line direction (robot frame) at the default rz
 MAX_GRASP_TILT_DEG = 30.0        # far cubes / spots: lean the gripper outward up to this ...
 TILT_STEP_DEG = 5.0              # ... in these steps
-MAX_DOWN_REACH_CM = 28.0         # (only for the refusal message)
+MAX_DOWN_REACH_CM = 28.0         # (the refusal message and the reach circle)
 
 # -- heights (cm) -----------------------------------------------------------------------
 CUBE_SIDE_CM = 3.5               # = _vision.CUBE_SIDE_CM
@@ -218,6 +218,14 @@ HW_MAX_JOINT_DPS = config.DEG_PER_S_AT_SPEED_100 / config.STREAM_SPEED_GAIN
 
 # -- run time -----------------------------------------------------------------------------------
 QUIET_CAMERA_WHILE_MOVING = True # while the arm moves: show frames only, no marker detection
+SHOW_BASE_OUTLINE = True         # outline the BASE marker where it is detected in the image
+BASE_OUTLINE_COLOR = (255, 255, 0)   # BGR (cyan)
+SHOW_REACH_CIRCLE = True         # the straight-down reach circle (MAX_DOWN_REACH_CM) on the table
+REACH_CIRCLE_COLOR = (0, 100, 0) # BGR, dark green, fixed
+SHOW_TIP = True                  # the tip's position (FK of the last setpoint)
+TIP_COLOR = (255, 0, 200)        # BGR (as the demos)
+TIP_POLL_S = 0.5                 # refresh period; only when the last setpoint is unknown is the
+                                 # arm read (start-up, after a stop)
 MOTION_LOG = True                # one JSON line per streamed move -> scripts/Vision/logs/
 LOG_DIR = _os.path.join(_VISION, "logs")
 ZIGZAG_DEG = 1.0                 # a joint going back and forth by less than this in a move counts
@@ -1799,15 +1807,39 @@ PHASE_COLORS = {"SCAN": (0, 200, 255), "PLANNING": (0, 200, 255), "IDLE": (255, 
                 "WAIT": (255, 255, 255), "COUNTDOWN": (255, 200, 0), "RUNNING": (0, 220, 255),
                 "PAUSED": (0, 140, 255), "FAILED": (0, 0, 255), "FINISHED": (0, 220, 0)}
 
-def draw_overlay(frame, scene, ex, runner, minimal):
+def draw_reach_circle(frame, T, K, dist, z, radius_cm, color):
+    """Circle of radius_cm around the base axis at height z (the table), 1 px."""
+    a = np.linspace(0.0, 2.0 * math.pi, 73)[:-1]
+    ring = np.stack([radius_cm * np.cos(a), radius_cm * np.sin(a), np.full_like(a, z)], axis=1)
+    px = V.project_robot_points(ring, T, K, dist)
+    cv2.polylines(frame, [np.round(px).astype(np.int32).reshape(-1, 1, 2)], True, color, 1,
+                  cv2.LINE_AA)
+    label = V.project_robot_points([[radius_cm, 0.0, z]], T, K, dist)[0]
+    _text(frame, f"reach {radius_cm:.0f} cm", V._pt(label + [6, -6]), color)
+
+
+def draw_base_outline(frame, all_markers, color):
+    """Outline the BASE marker where it is detected (image corners: shown even
+    before the base pose is locked)."""
+    for c in all_markers.get(V.BASE_ID, []):
+        pts = np.round(c).astype(np.int32).reshape(-1, 1, 2)
+        cv2.polylines(frame, [pts], True, color, 2, cv2.LINE_AA)
+        _text(frame, "BASE", V._pt(c[0] + [0, -8]), color)
+
+
+def draw_overlay(frame, scene, ex, runner, minimal, tip=None):
     if minimal or (runner.running and QUIET_CAMERA_WHILE_MOVING):
         step = runner.step if runner.running else ex.phase
         _text(frame, f"t={clock():6.1f} s  [{step}]", (10, frame.shape[0] - 12), scale=0.5)
         return
     T = scene.T_robot_cam
+    if isinstance(scene, Scene) and SHOW_BASE_OUTLINE:
+        draw_base_outline(frame, scene.all_markers, BASE_OUTLINE_COLOR)
     if isinstance(scene, Scene) and T is not None:
         K, dist, z = scene.K, scene.dist, scene.table_z
         V.draw_robot_axes(frame, T, K, dist)
+        if SHOW_REACH_CIRCLE:
+            draw_reach_circle(frame, T, K, dist, z, MAX_DOWN_REACH_CM, REACH_CIRCLE_COLOR)
         x0, x1, y0, y1 = area_bounds()
         rect = np.array([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]])
         px = V.project_robot_points(rect, T, K, dist)
@@ -1820,6 +1852,8 @@ def draw_overlay(frame, scene, ex, runner, minimal):
                    else (0, 200, 255) if cid in S.ROBOT_CUBE_IDS else (200, 120, 255))
             V.draw_cube_box(frame, c["center"], c["yaw"], V.CUBE_SIDE_CM, T, K, dist, col)
             V.draw_point(frame, c["center"], T, K, dist, col, str(cid), radius=2)
+        if SHOW_TIP and tip is not None:
+            V.draw_point(frame, tip, T, K, dist, TIP_COLOR, "tip (FK)", radius=5)
     y = 25
     col = PHASE_COLORS.get(ex.phase, (255, 255, 255))
     lines = [(f"{ex.phase}   {ex.turn_label()}", col), (ex.info, col)]
@@ -1892,6 +1926,7 @@ def main():
     window = "study_robot  (SPACE start/pause/resume, N skip, H idle, O open, V overlay, Q quit)"
     show = not args.no_window
     minimal = False
+    tip, t_tip = None, 0.0
     _T0 = time.monotonic()
     code = 0
     try:
@@ -1927,7 +1962,16 @@ def main():
                     code = 1
                     break
                 continue
-            draw_overlay(frame, scene, ex, runner, minimal)
+            if SHOW_TIP and not runner.running and now - t_tip > TIP_POLL_S:
+                t_tip = now
+                q = runner.q_cmd                 # the last setpoint: no serial read
+                if q is None:                    # unknown (start-up, after a stop): read the arm
+                    try:
+                        q = arm.get_angles()
+                    except Exception as exc:     # noqa: BLE001 -- a missed read: skip the dot
+                        print(f"[tip] read failed: {exc}")
+                tip = None if q is None else _fk_cm(q)[0]
+            draw_overlay(frame, scene, ex, runner, minimal, tip)
             cv2.imshow(window, frame)
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):

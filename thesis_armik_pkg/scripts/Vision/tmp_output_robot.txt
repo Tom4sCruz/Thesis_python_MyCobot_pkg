@@ -1,0 +1,273 @@
+[key] SPACE -> start
+[run] pick -> ('table', 20.0, 0.0); planned in 0.06 s; steps: plan ahead, rise, open gripper, above cube, descend, grasp, lift, above spot, lower, release, retreat, rest
+[run    8.9]   plan ahead
+[plan]  planned ahead: rise, above cube, descend, lift, above spot, lower, retreat, rest
+[run]   plan ahead took 0.85 s
+[run    9.7]   rise
+[run]   rise took 0.00 s
+[run    9.7]   open gripper
+[run]   open gripper took 1.36 s
+[run   11.1]   above cube
+[run]   leg: straight to (14.5, 15.9) (an x / y leg would be < 2.0 cm)
+[gap]   2.23 s since the run started (step 'above cube'): reads 0.02 (2), planning 0.83, gripper 1.36, other 0.01
+[run]   above cube took 2.60 s
+[run   13.7]   descend
+[gap]   0.16 s since the last move (step 'descend'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   descend took 2.34 s
+[run   16.0]   grasp
+[run]   grasp took 1.36 s
+[run   17.4]   lift
+[gap]   1.38 s since the last move (step 'lift'): reads 0.01 (1), gripper 1.36, other 0.00
+[run]   lift took 1.06 s
+[run   18.5]   above spot
+[run]   leg: along x to 21.7
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: along y to -0.1
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   above spot took 3.40 s
+[run   21.9]   lower
+[gap]   0.16 s since the last move (step 'lower'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   lower took 1.12 s
+[run   23.0]   release
+[run]   release took 1.36 s
+[run   24.4]   retreat
+[gap]   1.37 s since the last move (step 'retreat'): reads 0.01 (1), gripper 1.36, other 0.00
+[run]   retreat took 1.01 s
+[run   25.4]   rest
+[run]   leg: HOME: along x to 16.4
+[gap]   0.16 s since the last move (step 'rest'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: HOME: along y to -6.5
+[gap]   0.16 s since the last move (step 'rest'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: HOME: up to z 10.3
+[gap]   0.16 s since the last move (step 'rest'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   rest took 3.21 s
+[run] DONE
+[demo] turn 1/6: ROBOT (cube 0) done (cube 0)
+[run] pick -> ('table', 8.0, -12.0); planned in 0.07 s; steps: plan ahead, rise, open gripper, above cube, descend, grasp, lift, above spot, lower, release, retreat
+[run   38.7]   plan ahead
+[plan]  planned ahead: rise, above cube, descend, lift, above spot, lower, retreat
+[run]   plan ahead took 0.74 s
+[run   39.4]   rise
+[run]   rise took 0.00 s
+[run   39.4]   open gripper
+[run]   open gripper took 1.36 s
+[run   40.8]   above cube
+[run]   leg: along x to 22.5
+[gap]   2.11 s since the run started (step 'above cube'): reads 0.02 (2), planning 0.72, gripper 1.36, other 0.01
+[run]   leg: along y to 1.4
+[gap]   0.16 s since the last move (step 'above cube'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   above cube took 2.32 s
+[run   43.1]   descend
+[gap]   0.16 s since the last move (step 'descend'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   descend took 2.33 s
+[run   45.4]   grasp
+[run]   grasp took 1.36 s
+[run   46.8]   lift
+[gap]   1.37 s since the last move (step 'lift'): reads 0.01 (1), gripper 1.36, other 0.00
+[run]   lift took 1.06 s
+[run   47.8]   above spot
+[run]   leg: along y to -12.0
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: along x to 9.7
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   above spot took 3.65 s
+[run   51.5]   lower
+[gap]   0.16 s since the last move (step 'lower'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   lower took 1.12 s
+[run   52.6]   release
+[run]   release took 1.36 s
+[run   54.0]   retreat
+[gap]   1.37 s since the last move (step 'retreat'): reads 0.01 (1), gripper 1.36, other 0.00
+[run]   retreat took 1.09 s
+[run] DONE
+[demo] turn 2/6: PARTICIPANT done (cube 5)
+[run] pick -> ('table', 20.0, 0.0); planned in 0.07 s; steps: plan ahead, rise, open gripper, above cube, descend, grasp, lift, above spot, lower, release, retreat, rest
+[run   55.8]   plan ahead
+[plan]  planned ahead: rise, above cube, descend, lift, above spot, lower, retreat, rest
+[run]   plan ahead took 2.38 s
+[run   58.2]   rise
+[run]   rise took 0.00 s
+[run   58.2]   open gripper
+[run]   open gripper took 1.36 s
+[run   59.5]   above cube
+[run]   no x/y order can be followed -- U path
+[run]   leg: along x to 16.0
+[gap]   3.75 s since the run started (step 'above cube'): reads 0.02 (2), planning 2.35, gripper 1.36, other 0.01
+[run]   leg: along y to 22.9
+[gap]   0.16 s since the last move (step 'above cube'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: along x to 10.4
+[gap]   0.16 s since the last move (step 'above cube'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   above cube took 9.30 s
+[run   68.8]   descend
+[gap]   0.16 s since the last move (step 'descend'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   descend took 1.12 s
+[run   70.0]   grasp
+[run]   grasp took 1.36 s
+[run   71.3]   lift
+[gap]   1.37 s since the last move (step 'lift'): reads 0.01 (1), gripper 1.36, other 0.00
+[run]   lift took 1.06 s
+[run   72.4]   above spot
+[run]   no x/y order can be followed -- U path
+[run]   leg: along x to 16.0
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: along y to 0.0
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: along x to 21.7
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   above spot took 7.02 s
+[run   79.4]   lower
+[gap]   0.16 s since the last move (step 'lower'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   lower took 1.12 s
+[run   80.5]   release
+[run]   release took 1.36 s
+[run   81.9]   retreat
+[gap]   1.37 s since the last move (step 'retreat'): reads 0.01 (1), gripper 1.36, other 0.00
+[run]   retreat took 1.01 s
+[run   82.9]   rest
+[run]   leg: HOME: along x to 16.4
+[gap]   0.16 s since the last move (step 'rest'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: HOME: along y to -6.5
+[gap]   0.16 s since the last move (step 'rest'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: HOME: up to z 10.3
+[gap]   0.16 s since the last move (step 'rest'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   rest took 3.23 s
+[run] DONE
+[demo] turn 3/6: ROBOT (cube 1) done (cube 1)
+[run] pick -> ('table', 8.0, -20.0); planned in 0.05 s; steps: plan ahead, rise, open gripper, above cube, descend, grasp, lift, above spot, lower, release, retreat
+[run  122.5]   plan ahead
+[plan]  planned ahead: rise, above cube, descend, lift, above spot, lower, retreat
+[run]   plan ahead took 1.20 s
+[run  123.7]   rise
+[run]   rise took 0.00 s
+[run  123.7]   open gripper
+[run]   open gripper took 1.36 s
+[run  125.1]   above cube
+[run]   leg: along x to 22.9
+[gap]   2.57 s since the run started (step 'above cube'): reads 0.02 (2), planning 1.18, gripper 1.36, other 0.01
+[run]   leg: along y to -0.3
+[gap]   0.16 s since the last move (step 'above cube'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   above cube took 2.28 s
+[run  127.4]   descend
+[gap]   0.16 s since the last move (step 'descend'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   descend took 2.33 s
+[run  129.7]   grasp
+[run]   grasp took 1.36 s
+[run  131.1]   lift
+[gap]   1.37 s since the last move (step 'lift'): reads 0.01 (1), gripper 1.36, other 0.00
+[run]   lift took 1.05 s
+[run  132.1]   above spot
+[run]   no x/y order can be followed -- U path
+[run]   leg: along x to 16.0
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: along y to -19.9
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: along x to 9.7
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   above spot took 4.55 s
+[run  136.7]   lower
+[gap]   0.16 s since the last move (step 'lower'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   lower took 1.12 s
+[run  137.8]   release
+[run]   release took 1.36 s
+[run  139.2]   retreat
+[gap]   1.37 s since the last move (step 'retreat'): reads 0.01 (1), gripper 1.36, other 0.00
+[run]   retreat took 1.01 s
+[run] DONE
+[demo] turn 4/6: PARTICIPANT done (cube 4)
+[run] pick -> ('table', 20.0, 0.0); planned in 0.07 s; steps: plan ahead, rise, open gripper, above cube, descend, grasp, lift, above spot, lower, release, retreat, rest
+[run  140.3]   plan ahead
+[plan]  planned ahead: rise, above cube, descend, lift, above spot, lower, retreat, rest
+[run]   plan ahead took 2.42 s
+[run  142.7]   rise
+[run]   rise took 0.00 s
+[run  142.7]   open gripper
+[run]   open gripper took 1.36 s
+[run  144.1]   above cube
+[run]   no x/y order can be followed -- U path
+[run]   leg: along x to 16.0
+[gap]   3.80 s since the run started (step 'above cube'): reads 0.02 (2), planning 2.40, gripper 1.36, other 0.01
+[run]   leg: along y to 22.4
+[gap]   0.16 s since the last move (step 'above cube'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: along x to 3.4
+[gap]   0.16 s since the last move (step 'above cube'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   above cube took 9.91 s
+[run  154.0]   descend
+[gap]   0.16 s since the last move (step 'descend'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   descend took 1.12 s
+[run  155.1]   grasp
+[run]   grasp took 1.36 s
+[run  156.5]   lift
+[gap]   1.37 s since the last move (step 'lift'): reads 0.01 (1), gripper 1.36, other 0.00
+[run]   lift took 1.06 s
+[run  157.5]   above spot
+[run]   no x/y order can be followed -- U path
+[run]   leg: along x to 16.0
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: along y to -0.2
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: along x to 21.7
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   above spot took 6.81 s
+[run  164.3]   lower
+[gap]   0.16 s since the last move (step 'lower'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   lower took 1.12 s
+[run  165.4]   release
+[run]   release took 1.36 s
+[run  166.8]   retreat
+[gap]   1.37 s since the last move (step 'retreat'): reads 0.01 (1), gripper 1.36, other 0.00
+[run]   retreat took 1.01 s
+[run  167.8]   rest
+[run]   leg: HOME: along x to 16.4
+[gap]   0.16 s since the last move (step 'rest'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: HOME: along y to -6.5
+[gap]   0.16 s since the last move (step 'rest'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: HOME: up to z 10.3
+[gap]   0.16 s since the last move (step 'rest'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   rest took 3.21 s
+[run] DONE
+[demo] turn 5/6: ROBOT (cube 2) done (cube 2)
+[run] pick -> ('table', 15.0, -16.0); planned in 0.05 s; steps: plan ahead, rise, open gripper, above cube, descend, grasp, lift, above spot, lower, release, retreat, rest
+[run  181.2]   plan ahead
+[plan]  planned ahead: rise, above cube, descend, lift, above spot, lower, retreat, rest
+[run]   plan ahead took 1.60 s
+[run  182.8]   rise
+[run]   rise took 0.00 s
+[run  182.8]   open gripper
+[run]   open gripper took 1.36 s
+[run  184.2]   above cube
+[run]   leg: along x to 23.5
+[gap]   2.98 s since the run started (step 'above cube'): reads 0.02 (2), planning 1.58, gripper 1.36, other 0.01
+[run]   leg: along y to 1.5
+[gap]   0.16 s since the last move (step 'above cube'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   above cube took 2.75 s
+[run  186.9]   descend
+[gap]   0.16 s since the last move (step 'descend'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   descend took 2.33 s
+[run  189.2]   grasp
+[run]   grasp took 1.36 s
+[run  190.6]   lift
+[gap]   1.38 s since the last move (step 'lift'): reads 0.01 (1), gripper 1.36, other 0.00
+[run]   lift took 1.06 s
+[run  191.7]   above spot
+[run]   leg: along y to -15.6
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: along x to 16.7
+[gap]   0.16 s since the last move (step 'above spot'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   above spot took 7.53 s
+[run  199.2]   lower
+[gap]   0.16 s since the last move (step 'lower'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   lower took 1.12 s
+[run  200.3]   release
+[run]   release took 1.36 s
+[run  201.7]   retreat
+[gap]   1.37 s since the last move (step 'retreat'): reads 0.01 (1), gripper 1.36, other 0.00
+[run]   retreat took 1.01 s
+[run  202.7]   rest
+[run]   leg: HOME: along y to -6.5
+[gap]   0.16 s since the last move (step 'rest'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   leg: HOME: up to z 10.3
+[gap]   0.16 s since the last move (step 'rest'): reads 0.01 (1), waits 0.15, other 0.00
+[run]   rest took 2.55 s
+[run] DONE
+[demo] turn 6/6: PARTICIPANT done (cube 3)
+[demo] FINISHED

@@ -3,9 +3,9 @@ VISION helpers shared by make_markers.py, calibrate_camera.py,
 calibrate_base.py and reach_cube.py.
 
 Marker layout (DICT_4X4_50, printed by make_markers.py):
-  IDs 0-3   cubes: cube k carries ID k on ALL six faces (cube_id == marker
-            ID), 2.85 cm black square on a 3.4 cm white tile. Cubes 0-1
-            are the robot's, 2-3 the participant's (ROBOT_CUBE_IDS /
+  IDs 0-5   cubes: cube k carries ID k on ALL six faces (cube_id == marker
+            ID), 2.85 cm black square on a 3.4 cm white tile. Cubes 0-2
+            are the robot's, 3-5 the participant's (ROBOT_CUBE_IDS /
             HUMAN_CUBE_IDS).
   ID  10    BASE   -- flat on the table next to the robot, 8 cm
   ID  11    TARGET -- flat on the table where the cube goes, 8 cm
@@ -44,9 +44,9 @@ import numpy as np
 # =============================================================================
 
 ARUCO_DICT = "DICT_4X4_50"
-CUBE_IDS = (0, 1, 2, 3)          # cube k = ArUco ID k on every face
-ROBOT_CUBE_IDS = (0, 1)          # cubes that belong to the robot
-HUMAN_CUBE_IDS = (2, 3)          # cubes that belong to the participant
+CUBE_IDS = (0, 1, 2, 3, 4, 5)    # cube k = ArUco ID k on every face
+ROBOT_CUBE_IDS = (0, 1, 2)       # cubes that belong to the robot
+HUMAN_CUBE_IDS = (3, 4, 5)       # cubes that belong to the participant
 BASE_ID = 10
 TARGET_ID = 11
 

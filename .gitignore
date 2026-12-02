@@ -28,3 +28,6 @@ env/
 
 # Logs
 *.log
+
+# demo motion logs (scripts/Vision/_demo.py MOTION_LOG)
+thesis_armik_pkg/scripts/Vision/logs/

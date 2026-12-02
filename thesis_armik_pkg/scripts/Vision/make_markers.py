@@ -30,8 +30,10 @@ light background.
     python3 scripts/Vision/make_markers.py --png        # also markers_sheet.png
     python3 scripts/Vision/make_markers.py --cubes-only # -> cube_markers_sheet.pdf:
                                                         #    cube tiles only, one column
-                                                        #    per cube 0-3 (ID k on all
+                                                        #    per cube 0-5 (ID k on all
                                                         #    six tiles of cube k)
+    python3 scripts/Vision/make_markers.py --cubes-only --cube-ids 4 5 \
+        --out scripts/Vision/cube_markers_sheet_4-5.pdf # only cubes 4 and 5
 
 Needs Pillow (for the PDF) and OpenCV.
 """
@@ -179,19 +181,19 @@ def cubes_layout_width(tile_cm, n_sets):
     return n_sets * tile_cm + (n_sets - 1) * CUBES_GAP_X_CM
 
 
-def render_cubes_page(cube_cm, tile_cm, n_sets):
+
+def render_cubes_page(cube_cm, tile_cm, ids):
     """Cube-face tiles only: one column per cube k, six tiles all with ID k."""
     page = np.full((px(PAGE_H_CM), px(PAGE_W_CM)), 255, np.uint8)
     dictionary = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, V.ARUCO_DICT))
-    left_cm = (PAGE_W_CM - cubes_layout_width(tile_cm, n_sets)) / 2.0
+    left_cm = (PAGE_W_CM - cubes_layout_width(tile_cm, len(ids))) / 2.0
     text(page, f"armik cube markers  {V.ARUCO_DICT}   print at 100 % (Actual size), A4",
          px(left_cm), px(1.2), scale=1.3, grey=0)
     text(page, f"tile {tile_cm:g} cm, marker {cube_cm:g} cm -- measure after printing",
          px(left_cm), px(1.8), scale=1.1, thick=2)
     tile, side = px(tile_cm), px(cube_cm)
     pad = (tile - side) // 2
-    for c in range(n_sets):
-        marker_id = V.CUBE_IDS[c]
+    for c, marker_id in enumerate(ids):
         for r in range(6):
             x0 = px(left_cm + c * (tile_cm + CUBES_GAP_X_CM))
             y0 = px(CUBES_TOP_Y_CM + r * (tile_cm + CUBES_GAP_Y_CM))
@@ -230,6 +232,9 @@ def main():
     ap.add_argument("--cube-sets", type=int, default=len(V.CUBE_IDS),
                     help="with --cubes-only: how many cubes (0..N-1) to print "
                          f"(default {len(V.CUBE_IDS)}, at most {len(V.CUBE_IDS)})")
+    ap.add_argument("--cube-ids", type=int, nargs="+", default=None, metavar="ID",
+                    help="with --cubes-only: print exactly these cube IDs (e.g. 4 5) "
+                         "instead of the first --cube-sets")
     ap.add_argument("--png", action="store_true", help="also write a PNG next to the PDF")
     ap.add_argument("--cube-marker-cm", type=float, default=V.CUBE_MARKER_CM)
     ap.add_argument("--tile-cm", type=float, default=V.CUBE_TILE_CM)
@@ -240,14 +245,21 @@ def main():
         ap.error("--cube-marker-cm must be smaller than --tile-cm (the white border is needed)")
     if args.cubes_only:
         rows_bottom = CUBES_TOP_Y_CM + 6 * (args.tile_cm + CUBES_GAP_Y_CM)
-        if not 1 <= args.cube_sets <= len(V.CUBE_IDS):
-            ap.error(f"--cube-sets must be 1..{len(V.CUBE_IDS)} (add IDs to _vision.CUBE_IDS)")
+        if args.cube_ids:
+            ids = list(dict.fromkeys(args.cube_ids))
+            bad = [i for i in ids if i not in V.CUBE_IDS]
+            if bad:
+                ap.error(f"--cube-ids {bad} not in _vision.CUBE_IDS {V.CUBE_IDS}")
+        else:
+            if not 1 <= args.cube_sets <= len(V.CUBE_IDS):
+                ap.error(f"--cube-sets must be 1..{len(V.CUBE_IDS)} (add IDs to _vision.CUBE_IDS)")
+            ids = list(V.CUBE_IDS[:args.cube_sets])
         if (rows_bottom > PAGE_H_CM - 0.5
-                or cubes_layout_width(args.tile_cm, args.cube_sets) > PAGE_W_CM - 1.0):
+                or cubes_layout_width(args.tile_cm, len(ids)) > PAGE_W_CM - 1.0):
             ap.error("these sizes / --cube-sets do not fit the A4 layout")
         out = args.out or CUBES_OUT_PATH
-        page = render_cubes_page(args.cube_marker_cm, args.tile_cm, args.cube_sets)
-        want = set(V.CUBE_IDS[:args.cube_sets])
+        page = render_cubes_page(args.cube_marker_cm, args.tile_cm, ids)
+        want = set(ids)
     else:
         tile_block_right = TILE_COL_X_CM + 2 * args.tile_cm + TILE_GAP_X_CM
         big_right = LEFT_X_CM + args.big_marker_cm + 2 * BIG_BORDER_CM

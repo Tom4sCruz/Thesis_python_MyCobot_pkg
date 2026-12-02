@@ -19,16 +19,16 @@ THE EXCHANGE
     the demo expects one more exchange.
 
     robot turn        the robot picks its next cube (ascending ID) wherever it
-                      is in reach, and leaves it in the centre of the Target
-                      Area -- or, with --on-hand, carries it to DROP_POS_CM
-                      (reach_cube.py) and opens once a hand is held still
+                      is in reach, and leaves it in the centre of the
+                      Exchange Area -- or, with --on-hand, carries it to DROP_POS_CM
+                      (_demo.py) and opens once a hand is held still
                       under it. Before placing on the table it waits for the
-                      Target Area to be clear of other cubes.
+                      Exchange Area to be clear of other cubes.
     participant turn  the participant takes the robot's cube away and puts one
                       of their own (any of HUMAN_CUBE_IDS, any order) in the
-                      Target Area. Once it has been steady inside the area for
-                      PICKUP_DELAY_S, the robot picks it and puts it at its
-                      HUMAN_PUTAWAY_CM slot.
+                      Exchange Area. Once it has been steady inside the area for
+                      PICKUP_DELAY_S, the robot picks it and puts it in the
+                      next free HUMAN_PUTAWAY_CM slot (list order).
 
     Every run starts and ends at HOME. After the last turn: FINISHED.
 
@@ -46,10 +46,10 @@ KEYS
     Q / Esc stop and quit
 
 The exchange itself (ROBOT_CUBE_IDS / HUMAN_CUBE_IDS / ROBOT_FIRST, the
-Target Area, put-away slots, speeds, heights), the keys and the camera loop
+Exchange Area, put-away slots, speeds, heights), the keys and the camera loop
 live in _demo.py, shared with the movement profiles demo_human.py and
-demo_robot.py -- change them there. The grasp geometry, gripper handling,
-HOME and DROP_POS_CM / hand watching come from reach_cube.py.
+demo_robot.py -- change them there, as the grasp geometry, gripper handling,
+HOME and DROP_POS_CM / hand watching (also in _demo.py).
 
 Units: cm and degrees (armik's public API), robot frame.
 """

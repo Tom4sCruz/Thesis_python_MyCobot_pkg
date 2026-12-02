@@ -3,7 +3,7 @@
 DEMO, HUMANLIKE profile: the cube exchange with human-like reaching
 ===================================================================
 
-The study's exchange (_demo.py: turns, Target Area, keys, --on-hand), moved
+The study's exchange (_demo.py: turns, Exchange Area, keys, --on-hand), moved
 the way HighH-LowR.py / HighH-HighR.py move:
 
   * every reach and carry is one smooth ARC (a parabola above the straight
@@ -29,12 +29,15 @@ the way HighH-LowR.py / HighH-HighR.py move:
     CLOSES GRADUALLY on the way back to rest after a release;
   * after a release the arm RETURNS to the look configuration LOOKING BACK at
     the cube it just left (as HighH-LowR.py's _return_looking_back), the head
-    turning to the Target Area from REST_TURN_START_FRAC of the way;
+    turning to the Exchange Area from REST_TURN_START_FRAC of the way -- or,
+    after putting a participant's cube away when the robot's turn is next,
+    straight to the robot's next cube (its own PUTAWAY_* dials);
   * after the exchange's last turn it returns to the look configuration and
-    NODS (HighH-LowR.py's nod, the NOD_* dials);
+    NODS (HighH-LowR.py's nod, the NOD_* dials), then turns its head back to
+    the Exchange Area (NOD_END_LOOK_AREA);
   * while the participant is due the arm RESTS in the look configuration
     (IDLE_CONFIG_J123_DEG, as the profiles' LOOK_CONFIG_J123_DEG), its head
-    turned toward the Target Area and the gripper nearly shut
+    turned toward the Exchange Area and the gripper nearly shut
     (GRIP_IDLE_DEG). Every pick starts there: (go to rest,) LOOK at the
     cube with the wrist, then reach for it.
 
@@ -64,7 +67,6 @@ _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abs
 import numpy as np
 
 import _demo
-import reach_cube as RC
 import _gaze
 from _celebrate import celebration_durations, min_feasible_duration_s
 from armik import Plan, config
@@ -80,11 +82,11 @@ TRAJECTORY_DEGREE = 2            # lift above the chord = h * (1 - |x|^degree); 
 ARC_HEIGHT_PER_CM = 0.4          # apex height above the chord per cm of horizontal travel ...
 ARC_MIN_HEIGHT_CM = 5.0          # ... clipped to this range
 ARC_MAX_HEIGHT_CM = 10.0
-CRUISE_SPEED_CM_S = 12.0         # peak tip speed along an arc
-EASE_IN = 1.0                    # [0,10] start-of-arc acceleration shape (0 abrupt, 10 long S)
-EASE_OUT = 3.0                   # [0,10] end-of-arc deceleration shape
-PATH_STEP_CM = 0.8               # waypoint spacing along an arc
-PATH_MIN_WAYPOINTS = 60
+CRUISE_SPEED_CM_S = 25.0         # peak tip speed along an arc (was 12)
+EASE_IN = 2.0                    # [0,10] start-of-arc acceleration shape (0 abrupt, 10 long S)
+EASE_OUT = 2.0                   # [0,10] end-of-arc deceleration shape
+PATH_STEP_CM = 0.5               # waypoint spacing along an arc
+PATH_MIN_WAYPOINTS = 100
 MIN_SEGMENT_S = 0.02
 
 # -- gaze ---------------------------------------------------------------------------
@@ -96,8 +98,9 @@ GAZE_STRENGTHS = (1.0, 0.6, 0.3) # tried in turn: 1 = look straight at the targe
                                  # halfway there. A full look is often out of reach (e.g. looking
                                  # back toward the base from a cube far out), so a weaker one is
                                  # tried before giving up on the gaze for that arc
-GAZE_MAX_JOINT_DPS = 120.0       # ... and a gazing arc that needs a joint faster than this is
-                                 # dropped the same way (the wrist whips near the edge of reach)
+GAZE_MAX_JOINT_DPS = 100.0       # ... and a gazing arc that needs a joint faster than this is
+                                 # dropped the same way (the wrist whips near the edge of reach);
+                                 # whatever is kept is then slowed to HW_MAX_JOINT_DPS
 CARRY_MAX_TILT_DEG = 10.0        # while carrying a cube, the gripper tilts at most this far from
                                  # straight down toward the landing spot: 90 = no limit (but never
                                  # past horizontal, i.e. never looking up), 0 = stays perpendicular
@@ -108,16 +111,17 @@ FINAL_DESCENT_CM = 2.0           # the last this-many cm onto the grasp / place 
                                  # straight down -- part of the same move as the arc (0 = arc
                                  # right onto it)
 LIFT_CM = 2.0                    # straight lift off the table at the start of the carry (same move)
-RETREAT_CM = 4.0                 # straight lift at the start of the return after a release --
-                                 # part of the same move (0 = none)
-APPROACH_SPEED_CM_S = 3.0        # the final descent / lift / retreat
-LINE_SPEED_CM_S = 6.0            # straight-line fallback when an arc can't be planned
+RETREAT_CM = 4.0                 # straight lift at the start of the return after the robot's own
+                                 # cube is released in the Exchange Area -- part of the same move
+                                 # (0 = none); after a put-away: PUTAWAY_RETREAT_CM
+APPROACH_SPEED_CM_S = 6.0        # the final descent / lift / retreat (was 2)
+LINE_SPEED_CM_S = 8.0            # straight-line fallback when an arc can't be planned (was 4)
 
 # -- planning ahead ------------------------------------------------------------------
 PREPLAN_ENABLED = True           # plan every move of a transfer before its first move (the arm is
                                  # standing still then), each from the previous move's planned end;
                                  # False = plan each move just before it, from the measured pose
-PREPLAN_TOL_DEG = 2.0            # a stored plan is used only if every joint is within this of its
+PREPLAN_TOL_DEG = 5.0            # a stored plan is used only if every joint is within this of its
                                  # planned start; otherwise that move is re-planned from where the
                                  # arm really is
 
@@ -130,46 +134,105 @@ GRIP_MOVING_REPEAT_GAP_S = 0.1
 
 # -- looking at the cube before a reach -------------------------------------------
 LOOK_SPEED_DPS = 40.0            # wrist turn onto the cube: largest joint travel / time ...
-LOOK_MIN_S = 1.0                 # ... but never quicker than this
+LOOK_MIN_S = 0.4                 # ... but never quicker than this (was 1.0: a tiny turn stretched
+                                 # to 1 s crawls, and crawling servos jitter)
+LOOK_SKIP_DEG = 2.0              # a look that turns no joint more than this is skipped
+LOOK_WRIST_MAX_BEARING_DEG = 75.0  # a look target more than this far round from where the head
+                                 # points (e.g. a cube at -x, +y) turns the BASE (J1) by the
+                                 # excess, like turning the body, instead of twisting the wrist
+                                 # back -- which leaves no reach from there
+LOOK_BASE_TURN_FRAC = 1.0        # how much of that excess J1 takes (1 = all of it)
 
 # -- rest (waiting for the participant) ------------------------------------------
 IDLE_CONFIG_J123_DEG = (0.0, 50.0, -110.0)   # J1 (base), J2, J3 -- as the profiles' look config
-IDLE_LOOK_HEIGHT_CM = 0.0        # the head looks at the Target Area centre, this high above the table
+IDLE_LOOK_HEIGHT_CM = 0.0        # the head looks at the Exchange Area centre, this high above the table
 IDLE_MIN_TIP_Z_CM = 8.0          # ... and may not put the tip lower than this above the table
-GRIP_IDLE_DEG = 10.0             # nearly shut while resting (as the profiles' GRIP_LOOK_DEG)
+GRIP_IDLE_DEG = 5.0             # nearly shut while resting (as the profiles' GRIP_LOOK_DEG)
 REST_SPEED_DPS = 40.0            # joint move to the rest pose: largest joint travel / time ...
-REST_MIN_S = 2.0                 # ... but never quicker than this
+REST_MIN_S = 1.0                 # ... but never quicker than this (was 2.0)
 
 # -- the return after a release, looking back (as HighH-LowR.py) -------------------
-RETURN_SPEED_DPS = 40.0          # average speed of the return (largest joint travel / time)
+# These dials are for the return after the robot leaves ITS OWN cube in the
+# Exchange Area; the return after putting a participant's cube away has its own
+# set (PUTAWAY_*, below).
+RETURN_SPEED_DPS = 55.0          # average speed of the return (largest joint travel / time; was 40)
 RETURN_EASE_IN = 2.0             # [0,10]
 RETURN_EASE_OUT = 4.0            # [0,10]
-RETURN_WAYPOINTS = 30            # samples along the return
-REST_TURN_START_FRAC = 0.7       # fraction of the return after which the head leaves the cube
-                                 # and turns to the Target Area (1.0 = keep looking at the cube)
-HEAD_SWING_SPEED_DPS = 50.0      # average speed of a head swing (largest joint travel / time)
+RETURN_WAYPOINTS = 60            # samples along the return
+REST_TURN_START_FRAC = 0.8       # fraction of the return after which the head leaves the cube
+                                 # and turns to the Exchange Area (1.0 = keep looking at the cube)
+HEAD_SWING_SPEED_DPS = 60.0      # average speed of a head swing (largest joint travel / time; was 50)
 HEAD_SWING_EASE_IN = 3.0         # [0,10]
 HEAD_SWING_EASE_OUT = 2.0        # [0,10]
 HEAD_SWING_WAYPOINTS = 30
 
+# -- the return after putting a PARTICIPANT's cube away -----------------------------
+# Same shape as above, own dials. The arm backs away while the head keeps looking at
+# the cube it just put down, then the head turns to the robot's NEXT cube (if the
+# next turn is the robot's; else to the Exchange Area). The head tilts toward the
+# cube faster the faster the arm backs away (the slots are near the base, so the
+# look-back angle changes quickly): lower PUTAWAY_RETURN_SPEED_DPS to calm it.
+PUTAWAY_RETURN_SPEED_DPS = 40.0  # average speed of the return (largest joint travel / time; was
+                                 # 25 -- why the return from slot 1 looked so slow)
+PUTAWAY_RETURN_EASE_IN = 3.0     # [0,10]
+PUTAWAY_RETURN_EASE_OUT = 3.0    # [0,10] (was 5: a long, slow settle into the rest pose)
+PUTAWAY_TURN_START_FRAC = 0.7    # fraction of the return after which the head leaves the cube
+PUTAWAY_HEAD_SWING_SPEED_DPS = 45.0  # average speed of that head turn (was 30)
+PUTAWAY_HEAD_SWING_EASE_IN = 3.0     # [0,10]
+PUTAWAY_HEAD_SWING_EASE_OUT = 3.0    # [0,10]
+PUTAWAY_RETREAT_CM = 4.0         # straight lift off the cube at the start of the return
+
 # -- the nod after the last turn (as HighH-LowR.py) ---------------------------------
 NOD_ENABLED = True
-NOD_START_DELAY_S = 0.0          # held at the nod pose before the first stroke (the nod is part of
+NOD_START_DELAY_S = 0.5          # held at the nod pose before the first stroke (the nod is part of
                                  # the same move as the return, so 0 = it starts on arrival)
 NOD_WRIST_J456_DEG = (50.0, 0.0, 0.0)   # wrist pose the nod is centred on (J1..J3 at
                                  # IDLE_CONFIG_J123_DEG)
-NOD_SPEED_DPS = 200.0             # AVERAGE J4 speed of each stroke
-NOD_EASE_IN = 2.0                # [0,10]
+NOD_SPEED_DPS = 150.0             # AVERAGE J4 speed of each stroke
+NOD_EASE_IN = 1.0                # [0,10]
 NOD_EASE_OUT = 1.0               # [0,10]
 NOD_START_DIRECTION = 1          # +1 = the first nod goes UP, -1 = DOWN
 NOD_UP_COUNT = 3                 # up nods ...
 NOD_DOWN_COUNT = 2               # ... and down nods, alternating from NOD_START_DIRECTION
-NOD_UP_DEG = 15.0                # how far J4 tilts UP from the centre on an up nod
-NOD_DOWN_DEG = 20.0              # ... and DOWN on a down nod
+NOD_UP_DEG = 20.0                # how far J4 tilts UP from the centre on an up nod
+NOD_DOWN_DEG = 25.0              # ... and DOWN on a down nod
 NOD_UP_J4_SIGN = 1.0             # +1: increasing J4 tilts the gripper up
 NOD_WAYPOINTS_PER_STROKE = 20
 NOD_BLEND_START_FRAC = 0.7       # on the last return: fraction of the way after which the head
                                  # leaves the cube for NOD_WRIST_J456_DEG
+NOD_END_LOOK_AREA = False        # after the last stroke the head turns to look at the Exchange
+                                 # Area (the rest pose; HEAD_SWING_* dials). False = ends at the
+                                 # nod pose, looking straight ahead
+NOD_END_DELAY_S = 0.3            # held at the nod centre before that head turn
+
+# -- hardware speed --------------------------------------------------------------
+# The firmware's speed field tops out at 100 = config.DEG_PER_S_AT_SPEED_100, and a
+# streamed setpoint asks for STREAM_SPEED_GAIN x its own speed. A move that needs a
+# joint faster than this sends saturated setpoints: the servo falls behind and
+# catches up -- a stutter. Every move is slowed (uniformly) to stay under it.
+HW_SPEED_CAP = True              # False = only armik's (much higher) MAX_JOINT_SPEED_DPS
+HW_MAX_JOINT_DPS = config.DEG_PER_S_AT_SPEED_100 / config.STREAM_SPEED_GAIN
+CRAWL_FIELD = 4                  # a joint move whose typical setpoint would go out at a speed
+                                 # field below this is sped up (still within the cap)
+
+
+def _joint_cap():
+    return [HW_MAX_JOINT_DPS] * config.DOF if HW_SPEED_CAP else None
+
+
+def _return_dials(putaway):
+    """The return's dials: after a put-away (PUTAWAY_*) or after the robot's own
+    cube (RETURN_* / HEAD_SWING_* / REST_TURN_START_FRAC / RETREAT_CM)."""
+    if putaway:
+        return dict(speed=PUTAWAY_RETURN_SPEED_DPS, ease_in=PUTAWAY_RETURN_EASE_IN,
+                    ease_out=PUTAWAY_RETURN_EASE_OUT, swing_speed=PUTAWAY_HEAD_SWING_SPEED_DPS,
+                    swing_ease_in=PUTAWAY_HEAD_SWING_EASE_IN,
+                    swing_ease_out=PUTAWAY_HEAD_SWING_EASE_OUT,
+                    turn_frac=PUTAWAY_TURN_START_FRAC, retreat=PUTAWAY_RETREAT_CM)
+    return dict(speed=RETURN_SPEED_DPS, ease_in=RETURN_EASE_IN, ease_out=RETURN_EASE_OUT,
+                swing_speed=HEAD_SWING_SPEED_DPS, swing_ease_in=HEAD_SWING_EASE_IN,
+                swing_ease_out=HEAD_SWING_EASE_OUT, turn_frac=REST_TURN_START_FRAC,
+                retreat=RETREAT_CM)
 
 
 # =============================================================================
@@ -370,9 +433,17 @@ def _timed_rows(sample, label):
         problems = check_joint_limits(r)
         if problems:
             return None, f"{label}: joint limits: {'; '.join(problems)}"
-    min_s = min_feasible_duration_s(rows, np.diff(t) / t[-1])
+    min_s = min_feasible_duration_s(rows, np.diff(t) / t[-1], _joint_cap())
     if min_s > t[-1] + 1e-6:
         t, rows = sample(min_s / t[-1])
+    elif len(t) > 2:                              # too slow all along -> it crawls: speed it up
+        dps = np.max(np.abs(np.diff(rows, axis=0)), axis=1) / np.maximum(np.diff(t), 1e-6)
+        field = 100.0 * float(np.median(dps)) * config.STREAM_SPEED_GAIN \
+            / config.DEG_PER_S_AT_SPEED_100
+        if 1e-6 < field < CRAWL_FIELD:
+            scale = max(field / CRAWL_FIELD, min_s / t[-1], 0.3 / t[-1])
+            if scale < 1.0:
+                t, rows = sample(scale)
     return (t, rows), None
 
 
@@ -456,8 +527,27 @@ def _nod_key_angles():
     return keys
 
 
+def _base_turn_for(q, target):
+    """J1 for looking at target from joint pose q (J1..J3 as given): unchanged
+    while the target is within LOOK_WRIST_MAX_BEARING_DEG of where the head
+    points, else turned toward it by the excess (x LOOK_BASE_TURN_FRAC), like
+    turning the body. +J1 turns the head toward +y, one degree per degree."""
+    from armik.kinematics import pose_coords
+    straight = [float(v) for v in q[:3]] + [0.0, 0.0, 0.0]   # the heading, whatever the wrist does
+    head = pose_coords(straight)
+    bearing_head = math.degrees(math.atan2(head[1], head[0]))
+    bearing_target = math.degrees(math.atan2(float(target[1]), float(target[0])))
+    diff = (bearing_target - bearing_head + 180.0) % 360.0 - 180.0
+    excess = abs(diff) - LOOK_WRIST_MAX_BEARING_DEG
+    if excess <= 0.0:
+        return float(q[0])
+    lo, hi = config.joint_limits_array()[0]
+    j1 = float(q[0]) + math.copysign(excess * LOOK_BASE_TURN_FRAC, diff)
+    return float(np.clip(j1, lo + 5.0, hi - 5.0))
+
+
 class HumanRunner(_demo.DemoRunner):
-    """Gazing arcs between the cube and the spot; rests looking at the Target Area."""
+    """Gazing arcs between the cube and the spot; rests looking at the Exchange Area."""
 
     REST_WHILE_WAITING = True
 
@@ -483,20 +573,11 @@ class HumanRunner(_demo.DemoRunner):
 
     # -- the gripper while moving ---------------------------------------------------
 
-    def _grip_reached(self, v, deg):
-        """reach_cube's open / closed check on a 0-100 reading."""
-        open_v = round(RC.GRIP_OPEN_DEG / config.MAX_GRIPPER_DEG * 100.0)
-        target_v = round(deg / config.MAX_GRIPPER_DEG * 100.0)
-        if deg >= RC.GRIP_OPEN_DEG:
-            return v >= open_v - RC.GRIP_MOVED_TOL
-        close_by = max(1.0, min(2.0 * RC.GRIP_MOVED_TOL, (open_v - target_v) / 2.0))
-        return v <= open_v - close_by
-
     def _grip_check(self, deg):
         """After a move that sent the gripper to deg: fine if the reading says
         so, else the checked (re-sending) gripper command."""
         v = self.arm.get_gripper_value()
-        if v is not None and self._grip_reached(v, deg):
+        if v is not None and self.grip_reached(v, deg):
             return True
         print(f"[run]   gripper not at {deg:.0f} deg yet (value {v}) -- checked command")
         return self._grip(deg)
@@ -537,9 +618,12 @@ class HumanRunner(_demo.DemoRunner):
         start_rpy = tuple(float(v) for v in tip[3:6])
         xs, ys, zs = ([p[i] for p in tail] for i in range(3))
 
-        def plan(orients):
+        def plan(orients, scale=1.0):
             rx, ry, rz = orients
-            return a.plan_path(x=xs, y=ys, z=zs, rx=rx, ry=ry, rz=rz, durations=durs)
+            d = durs if scale == 1.0 else [v * scale for v in durs]
+            pl = a.plan_path(x=xs, y=ys, z=zs, rx=rx, ry=ry, rz=rz, durations=d)
+            pl.orients = orients
+            return pl
 
         eased = _gaze.ease_to_rpy(level, start_rpy, durs, GAZE_EASE_IN_S, GAZE_EASE_OUT_S)
         pl = None
@@ -568,6 +652,13 @@ class HumanRunner(_demo.DemoRunner):
         if not pl.ok:
             print(f"[plan]  {label}: arc refused ({pl.error})")
             return None
+        if HW_SPEED_CAP and pl.peak_joint_dps > HW_MAX_JOINT_DPS:
+            slow = plan(pl.orients, 1.02 * pl.peak_joint_dps / HW_MAX_JOINT_DPS)
+            if slow.ok:
+                print(f"[plan]  {label}: slowed {pl.duration_s:.2f} -> {slow.duration_s:.2f} s "
+                      f"(a joint needed {pl.peak_joint_dps:.0f} deg/s, the servos do "
+                      f"{HW_MAX_JOINT_DPS:.0f})")
+                pl = slow
         return _Seg(pl, grip, f"{label}: arc {pl.path_length_cm:.1f} cm in {pl.duration_s:.2f} s, "
                               f"peak {pl.peak_joint_dps:.0f} deg/s", q0)
 
@@ -582,15 +673,18 @@ class HumanRunner(_demo.DemoRunner):
             return False
         return drop_to_z is None or self._line(end[0], end[1], drop_to_z, level_orient)
 
-    def _plan_return(self, q0, target, next_wrist, start_frac, lift_cm):
+    def _plan_return(self, q0, target, next_wrist, start_frac, lift_cm, d=None, look_next=None):
         """_Seg of the return after a release, from joint pose q0 (as
         HighH-LowR.py's _return_looking_back): (a straight lift of lift_cm,
         gripper level, then) J1..J3 travel back to IDLE_CONFIG_J123_DEG (J6 to
         HOME's) while the head keeps looking at `target`, the place just left
         (_gaze.wrist_track_angles). Once start_frac of the path is done the
-        head turns to next_wrist ([J4, J5, J6], None = the rest pose's) on its
-        own clock (HEAD_SWING_SPEED_DPS). One stream; the gripper closes to
+        head turns to next_wrist ([J4, J5, J6]; None = aimed at look_next, the
+        robot's next cube, if given and a head pose reaches it, else the rest
+        pose's) on its own clock. d = the speed / ease dials (_return_dials;
+        None = the own-cube set). One stream; the gripper closes to
         GRIP_IDLE_DEG on the way. None if it breaks a joint limit."""
+        d = d or _return_dials(False)
         q0 = np.asarray(q0, dtype=float)
         tip = self.plan_from(q0, lambda a: a.get_coords())
         head = q0[None, :]
@@ -606,25 +700,44 @@ class HumanRunner(_demo.DemoRunner):
         q_lift = head[-1]
         q_end = q_lift.copy()
         q_end[:3] = IDLE_CONFIG_J123_DEG
-        q_end[5] = RC.HOME[5]
+        q_end[5] = _demo.HOME[5]
+        turn_to = "the Exchange Area"
+        next_j1 = None                                    # J1 turned toward the next cube, if so
+        if next_wrist is None and look_next is not None:
+            q_next, err = self.rest_pose(q_end, look_next)
+            if err is not None:
+                next_wrist, turn_to = q_next[3:6], "the next cube"
+                if abs(q_next[0] - q_end[0]) > 0.5:
+                    next_j1 = float(q_next[0])
+                    q_end[0] = next_j1                # the body turns on the way back, once
+            else:
+                print("[plan]  return: no head pose aims at the next cube -- the Exchange Area")
         if next_wrist is None:
             next_wrist = self.rest_pose(q_end)[0][3:6]
+        elif turn_to == "the Exchange Area":
+            turn_to = "the nod pose"
         rest = np.vstack([q_lift[None, :], _line_to(q_lift, q_end, RETURN_WAYPOINTS)])
         if GAZE_ENABLED:
             floor_cm = tip[2] - 0.2                       # never dip below the release height
             rest = _gaze.wrist_track_angles(rest, tuple(float(v) for v in target), floor_cm)
         path = np.vstack([head, rest[1:]])                # the lift stays as planned (level)
 
-        idx = np.arange(len(path), dtype=float)
-        ret_progress, ret_time = _ease_curve(RETURN_EASE_IN, RETURN_EASE_OUT)
-        turn_progress, _ = _ease_curve(HEAD_SWING_EASE_IN, HEAD_SWING_EASE_OUT)
+        # progress along the path is measured in joint travel (not waypoints): the short lift
+        # has few, far-apart rows -- timed per row it would whip the joints there, and the
+        # speed cap would then slow the whole return down to that
+        step = np.max(np.abs(np.diff(path, axis=0)), axis=1)
+        idx = np.concatenate([[0.0], np.cumsum(np.maximum(step, 1e-6))])
+        idx = idx / idx[-1] * (len(path) - 1)
+        ret_progress, ret_time = _ease_curve(d["ease_in"], d["ease_out"])
+        turn_progress, _ = _ease_curve(d["swing_ease_in"], d["swing_ease_out"])
         ret_s = max(float(np.max(np.sum(np.abs(np.diff(path, axis=0)), axis=0)))
-                    / max(RETURN_SPEED_DPS, 1e-6), REST_MIN_S)
+                    / max(d["speed"], 1e-6), REST_MIN_S)
         nxt = np.asarray(next_wrist, dtype=float)
         frac = float(np.clip(start_frac, 0.0, 1.0))
         trig_s = float(ret_time(frac)) * ret_s
         at_trig = np.array([np.interp(frac * (len(path) - 1), idx, path[:, j]) for j in (3, 4, 5)])
-        turn_s = max(float(np.max(np.abs(nxt - at_trig))) / max(HEAD_SWING_SPEED_DPS, 1e-6), 1e-3)
+        turn_travel = float(np.max(np.abs(nxt - at_trig)))
+        turn_s = max(turn_travel / max(d["swing_speed"], 1e-6), 1e-3)
         base_s = max(ret_s, trig_s + turn_s)
 
         def sample(scale):
@@ -643,13 +756,14 @@ class HumanRunner(_demo.DemoRunner):
             print(f"[plan]  return refused -- {why}")
             return None
         return _Seg(_rows_plan(*tr), (GRIP_IDLE_DEG, GRIP_CLOSE_DELAY_S, "close"),
-                    f"return: looking back at the cube, head turning away from {frac:.0%} "
-                    f"of the way", q0)
+                    f"return: looking back at the cube, head turning to {turn_to} from "
+                    f"{frac:.0%} of the way", q0)
 
     def _plan_nod(self, q0):
         """_Seg of the whole nod as ONE stream: swing the head to
         NOD_WRIST_J456_DEG (skipped if already there), hold NOD_START_DELAY_S,
-        then the J4 strokes (NOD_*)."""
+        then the J4 strokes (NOD_*), then (NOD_END_LOOK_AREA) the head turns
+        to the Exchange Area -- the rest pose."""
         q0 = np.asarray(q0, dtype=float)
         base = np.asarray(list(IDLE_CONFIG_J123_DEG) + list(NOD_WRIST_J456_DEG), dtype=float)
         T, R = [0.0], [q0]
@@ -657,7 +771,8 @@ class HumanRunner(_demo.DemoRunner):
         def add(tr):
             if tr is not None:
                 t, rows = tr
-                T.extend(float(v) + T[-1] for v in t[1:])
+                t_off = T[-1]                     # (not T[-1] inside the loop: it grows)
+                T.extend(float(v) + t_off for v in t[1:])
                 R.extend(rows[1:])
         try:
             add(_eased_rows(q0, _line_to(q0, base, HEAD_SWING_WAYPOINTS), HEAD_SWING_SPEED_DPS,
@@ -674,6 +789,16 @@ class HumanRunner(_demo.DemoRunner):
                     add(_eased_rows(q_a, _line_to(q_a, q_b, NOD_WAYPOINTS_PER_STROKE),
                                     NOD_SPEED_DPS, NOD_EASE_IN, NOD_EASE_OUT, "nod"))
                 msg = f"nodded: J4 {' -> '.join(f'{k:.0f}' for k in keys)} deg"
+            if NOD_END_LOOK_AREA:
+                q_area = np.asarray(self.rest_pose(base)[0], dtype=float)
+                if float(np.max(np.abs(q_area - base))) >= 0.5:
+                    if NOD_END_DELAY_S > 0.0:
+                        T.append(T[-1] + NOD_END_DELAY_S)
+                        R.append(np.asarray(R[-1], dtype=float))
+                    add(_eased_rows(base, _line_to(base, q_area, HEAD_SWING_WAYPOINTS),
+                                    HEAD_SWING_SPEED_DPS, HEAD_SWING_EASE_IN,
+                                    HEAD_SWING_EASE_OUT, "look at the area"))
+                    msg += " -> looking at the Exchange Area"
         except ValueError as exc:
             print(f"[plan]  nod refused -- {exc}")
             return None
@@ -696,6 +821,7 @@ class HumanRunner(_demo.DemoRunner):
                 print(f"[run]   {key}: the arm is {dev:.1f} deg from the planned start "
                       f"-- re-planning from here")
                 seg = None
+        pre = seg is not None
         if seg is None:
             seg = plan_fn(q)
         if seg is None:
@@ -707,8 +833,9 @@ class HumanRunner(_demo.DemoRunner):
             if seg.grip is not None:
                 _with_grip(self.arm, seg.grip, lambda: True)
             return True
-        ex = _with_grip(self.arm, seg.grip, lambda: self.arm._execute(seg.plan))
-        self.arm.last_plan, self.arm.last_execution = seg.plan, ex
+        plan = self.replay(seg.plan, key, q)[0] if pre else seg.plan   # onto the measured pose
+        ex = _with_grip(self.arm, seg.grip, lambda: self.arm._execute(plan))
+        self.arm.last_plan, self.arm.last_execution = plan, ex
         if not ex.ok:
             self.arm.last_error = ex.error
             return False
@@ -740,23 +867,73 @@ class HumanRunner(_demo.DemoRunner):
         self._fns = self._move_fns(t)
         if t["holding"]:
             home = super()._lead_steps(t)
-            q_pred = RC.HOME if home else None
+            q_pred = _demo.HOME if home else None
             return [("plan ahead", lambda: self._preplan(
                 q_pred if q_pred is not None else self.arm.get_angles()))] + home
         resting = self.at_rest                    # (cleared once the run starts)
         cube = t["cube_center"]
-
-        def predicted_start():
-            q = self.arm.get_angles()
-            if not resting:
-                q = self.rest_pose(q)[0]
-            q_look, err = self.rest_pose(q, cube)
-            return q_look if err is not None else q
-
-        steps = [("plan ahead", lambda: self._preplan(predicted_start()))]
+        blob = self._prepared
+        if blob is not None:
+            steps = [("plan ahead", lambda: self._use_prepared(blob))]
+        else:
+            steps = [("plan ahead", lambda: self._preplan(
+                self._look_start(self.arm.get_angles(), resting, cube)) and self._planned())]
         if not resting:
             steps.append(("rest", self._rest_step))
         return steps + [("look at cube", lambda: self._look_at(cube))]
+
+    def _look_start(self, q, resting, cube):
+        """Joint pose a pick starts its reach from: (the rest pose, then) the
+        look at the cube."""
+        if not resting:
+            q = self.rest_pose(q)[0]
+        q_look, err = self.rest_pose(q, cube)
+        return q_look if err is not None else q
+
+    def _planned(self):
+        """Every move of the transfer is planned: report where it will end."""
+        last = list(self._pre.values())[-1] if self._pre else None
+        if last is not None and "return" in self._pre:
+            self.notify_planned(last.q_end)
+        return True
+
+    def _use_prepared(self, blob):
+        self._pre = {k: _Seg(p, g, m, q0) for k, (p, g, m, q0) in blob["pre"].items()}
+        print(f"[plan]  planned ahead (before the turn): {', '.join(self._pre) or 'nothing'}")
+        return self._planned()
+
+    # -- PlanAhead hooks ------------------------------------------------------------
+
+    def prepare(self, t, q_arm):
+        """(Shadow runner) every move of pick t, from the arm resting at q_arm."""
+        if t["holding"]:
+            return None
+        self._fns = self._move_fns(t)
+        self._preplan(self._look_start(q_arm, self.at_rest, t["cube_center"]))
+        if not self._pre:
+            return None
+        return {"pre": {k: (sg.plan, sg.grip, sg.msg, sg.q0) for k, sg in self._pre.items()},
+                "q_end": list(self._pre.values())[-1].q_end}     # (plain data: it is pickled)
+
+    def planned_start(self, t):
+        """A pick's planned moves start from the look at the cube (after the
+        rest step, if the arm isn't resting)."""
+        if t["holding"]:
+            return np.asarray(t["q0"], dtype=float)
+        return np.asarray(self._look_start(t["q0"], self.at_rest, t["cube_center"]), dtype=float)
+
+    def start_pose_for_turn(self, prev_side, cube_center):
+        """A robot turn starts at rest: looking at the Exchange Area (first turn,
+        or after the robot's own transfer), or -- after putting a participant's
+        cube away -- already looking at this cube."""
+        if self.table_z is None:
+            return None
+        rest = np.asarray(self.rest_pose(_demo.HOME)[0], dtype=float)
+        if prev_side == "human":
+            q, err = self.rest_pose(rest, cube_center)
+            if err is not None:
+                return np.asarray(q, dtype=float), True
+        return rest, True
 
     def _move_fns(self, t):
         """{move: plan_fn(q) -> _Seg | None}, in the order they run."""
@@ -765,12 +942,15 @@ class HumanRunner(_demo.DemoRunner):
         if not t["holding"]:
             o, gx, gy, grasp_z = t["o"], t["gx"], t["gy"], t["grasp_z"]
             cube = t["cube_center"]
-            opening = (RC.GRIP_OPEN_DEG, GRIP_OPEN_DELAY_S, "open")
+            opening = (_demo.GRIP_OPEN_DEG, GRIP_OPEN_DELAY_S, "open")
             fns["reach"] = lambda q: self._plan_arc(q, (gx, gy, grasp_z + FINAL_DESCENT_CM), cube,
                                                     o, "reach", grip=opening, drop_to_z=grasp_z)
         rise = 0.0 if t["holding"] else LIFT_CM
         look = t["dest_center"] if CARRY_GAZE_ENABLED else None
         tilt = CARRY_MAX_TILT_DEG
+        putaway = self.transfer_side == "human" and t["dest"][0] != "hand"
+        dials = _return_dials(putaway)
+        look_next = self.next_cube_center if putaway else None
         if t["dest"][0] == "hand":
             dpx, dpy, dpz = t["dpx"], t["dpy"], t["dpz"]
             fns["drop pos"] = lambda q: self._plan_arc(q, (dpx, dpy, dpz), look, po, "carry",
@@ -781,11 +961,12 @@ class HumanRunner(_demo.DemoRunner):
             fns["carry"] = lambda q: self._plan_arc(q, (px, py, place_z + FINAL_DESCENT_CM), look,
                                                     po, "carry", max_tilt=tilt,
                                                     drop_to_z=place_z, rise_cm=rise)
-            lift = RETREAT_CM
+            lift = dials["retreat"]
         target = t["dest_center"]
         if self.is_last_turn:
             def ret_and_nod(q):
-                ret = self._plan_return(q, target, NOD_WRIST_J456_DEG, NOD_BLEND_START_FRAC, lift)
+                ret = self._plan_return(q, target, NOD_WRIST_J456_DEG, NOD_BLEND_START_FRAC, lift,
+                                        dials)
                 if ret is None or ret.plan is None:
                     return ret
                 nod = self._plan_nod(ret.q_end)
@@ -795,8 +976,8 @@ class HumanRunner(_demo.DemoRunner):
                 return _concat_segs(ret, nod)
             fns["return"] = ret_and_nod
         else:
-            fns["return"] = lambda q: self._plan_return(q, target, None, REST_TURN_START_FRAC,
-                                                        lift)
+            fns["return"] = lambda q: self._plan_return(q, target, None, dials["turn_frac"],
+                                                        lift, dials, look_next)
         return fns
 
     def _steps(self, t):
@@ -804,15 +985,15 @@ class HumanRunner(_demo.DemoRunner):
         place_z, po = t["place_z"], t["po"]
         if not t["holding"]:
             o, gx, gy, grasp_z = t["o"], t["gx"], t["gy"], t["grasp_z"]
-            opening = (RC.GRIP_OPEN_DEG, GRIP_OPEN_DELAY_S, "open")
+            opening = (_demo.GRIP_OPEN_DEG, GRIP_OPEN_DELAY_S, "open")
             steps += [("reach", lambda: self._run_seg("reach", lambda: self._arc_fallback(
                           (gx, gy, grasp_z + FINAL_DESCENT_CM), o, grasp_z, 0.0, opening, "reach"))
-                       and self._grip_check(RC.GRIP_OPEN_DEG)),
+                       and self._grip_check(_demo.GRIP_OPEN_DEG)),
                       ("grasp", self._grasp)]
         rise = 0.0 if t["holding"] else LIFT_CM
         if t["dest"][0] == "hand":
             dpx, dpy, dpz = t["dpx"], t["dpy"], t["dpz"]
-            # step names match RC.HandWatch.WATCH_STEPS
+            # step names match _demo.HandWatch.WATCH_STEPS
             steps += [("drop pos", lambda: self._run_seg("drop pos", lambda: self._arc_fallback(
                           (dpx, dpy, dpz), po, None, rise, None, "carry"))),
                       ("wait for hand", self._wait_hand),
@@ -829,27 +1010,29 @@ class HumanRunner(_demo.DemoRunner):
 
     def rest_pose(self, q_now, target=None):
         """(q, aim_error_deg | None): the look configuration, head on `target`
-        (x, y, z; default the Target Area centre), HOME's wrist if no head pose
+        (x, y, z; default the Exchange Area centre), HOME's wrist if no head pose
         can aim there."""
         tz = self.table_z if self.table_z is not None else 0.0
         q = [float(v) for v in q_now]
         q[:3] = [float(v) for v in IDLE_CONFIG_J123_DEG]
-        q[5] = float(RC.HOME[5])                 # J6 always the same at rest
+        q[5] = float(_demo.HOME[5])          # J6 always the same at rest
         if target is None:
             ax, ay = _demo.area_center()
             target = (ax, ay, tz + IDLE_LOOK_HEIGHT_CM)
+        else:
+            q[0] = _base_turn_for(q, target)
         q_look, err = _gaze.wrist_look_angles(q, tuple(float(v) for v in target),
                                               tz + IDLE_MIN_TIP_Z_CM)
         if q_look is not None:
             return q_look, err
-        q[3:5] = [float(v) for v in RC.HOME[3:5]]
+        q[3:5] = [float(v) for v in _demo.HOME[3:5]]
         return q, None
 
     def _rest(self):
         q0 = self.arm.get_angles()
         q, err = self.rest_pose(q0)
         travel = float(np.max(np.abs(np.asarray(q) - np.asarray(q0))))
-        print(f"[run]   rest: " + (f"looking at the Target Area (aim error {err:.1f} deg)"
+        print(f"[run]   rest: " + (f"looking at the Exchange Area (aim error {err:.1f} deg)"
                                    if err is not None else "no head pose aims at the area"))
         if travel <= 0.5:
             return self._grip(GRIP_IDLE_DEG)
@@ -867,16 +1050,19 @@ class HumanRunner(_demo.DemoRunner):
             print("[run]   look: no head pose aims at the cube -- reaching without the look")
             return True
         travel = float(np.max(np.abs(np.asarray(q) - np.asarray(q0))))
-        print(f"[run]   look: at the cube (aim error {err:.1f} deg)")
-        if travel <= 0.5:
+        if travel <= LOOK_SKIP_DEG:
+            print(f"[run]   look: already on the cube (turn {travel:.1f} deg -- skipped)")
             return True
+        print(f"[run]   look: at the cube (aim error {err:.1f} deg"
+              + (f", body turned to J1 {q[0]:.0f}" if abs(q[0] - q0[0]) > 0.5 else "") + ")")
         return bool(self.arm.move_joints(q, max(LOOK_MIN_S, travel / LOOK_SPEED_DPS)))
 
     # -- the return after a release ------------------------------------------------------
 
     def _return_step(self):
         ok = self._run_seg("return") and self._grip_check(GRIP_IDLE_DEG)
-        self.at_rest = bool(ok) and not self.is_last_turn and not self.conn.abort.is_set()
+        ends_at_rest = not self.is_last_turn or (NOD_ENABLED and NOD_END_LOOK_AREA)
+        self.at_rest = bool(ok) and ends_at_rest and not self.conn.abort.is_set()
         return ok
 
 
